@@ -1019,6 +1019,23 @@
       return { ctx, w, h };
     }
 
+    function getDisplayMag(r) {
+      if (r.phot_g_mean_mag != null && Number.isFinite(Number(r.phot_g_mean_mag))) {
+        return { mag: Number(r.phot_g_mean_mag), band: "G", isFallback: false };
+      }
+      if (r.gMeanPSFMag != null && Number.isFinite(Number(r.gMeanPSFMag))) {
+        return { mag: Number(r.gMeanPSFMag), band: "PS1 g", isFallback: true };
+      }
+      const ztfMag = r.ztf_medianmag != null ? r.ztf_medianmag : r.medianmag;
+      if (ztfMag != null && Number.isFinite(Number(ztfMag))) {
+        return { mag: Number(ztfMag), band: "ZTF", isFallback: true };
+      }
+      if (r.Jmag != null && Number.isFinite(Number(r.Jmag))) {
+        return { mag: Number(r.Jmag), band: "2MASS J", isFallback: true };
+      }
+      return null;
+    }
+
     // Plot 1: Reliability Score vs. Gaia G Magnitude
     function drawScatterChart() {
       const canvas = document.getElementById("scatterCanvas");
@@ -1030,9 +1047,15 @@
       const pw = w - pad.l - pad.r;
       const ph = h - pad.t - pad.b;
 
-      const rows = (state.data ? state.data.sources : []).filter((r) => r.phot_g_mean_mag != null);
-      const gMin = rows.length ? Math.min(9.5, Math.floor(Math.min(...rows.map((r) => r.phot_g_mean_mag)))) : 9.0;
-      const gMax = rows.length ? Math.max(21.5, Math.ceil(Math.max(...rows.map((r) => r.phot_g_mean_mag)))) : 22.0;
+      const plotItems = (state.data ? state.data.sources : [])
+        .map((r) => ({ row: r, disp: getDisplayMag(r) }))
+        .filter((item) => item.disp !== null);
+      const gMin = plotItems.length
+        ? Math.min(9.5, Math.floor(Math.min(...plotItems.map((it) => it.disp.mag)) - 0.5))
+        : 9.0;
+      const gMax = plotItems.length
+        ? Math.max(21.5, Math.ceil(Math.max(...plotItems.map((it) => it.disp.mag))))
+        : 22.0;
 
       const xOf = (g) => pad.l + ((g - gMin) / (gMax - gMin)) * pw;
       const yOf = (rel) => pad.t + (1 - rel) * ph;
@@ -1082,7 +1105,7 @@
       ctx.fillStyle = "#334155";
       ctx.font = "11.5px -apple-system, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Gaia DR3 G Magnitude (shaded: G < 13.5 saturation, G > 19.5 faint floor)", pad.l + pw / 2, h - 6);
+      ctx.fillText("Gaia G Mag (●) / Fallback PS1·ZTF·2MASS J (◇)", pad.l + pw / 2, h - 6);
 
       ctx.save();
       ctx.translate(14, pad.t + ph / 2);
@@ -1090,20 +1113,36 @@
       ctx.fillText("Reliability Score", 0, 0);
       ctx.restore();
 
-      // Plot points (downsample display only if > 3000 for crisp rendering)
+      // Plot points (hollow diamond for non-Gaia fallback magnitude)
       const colors = {
-        CLEAN_CANDIDATE: "rgba(21, 128, 61, 0.72)",
-        BORDERLINE_REVIEW: "rgba(180, 83, 9, 0.80)",
-        ARTIFACT_REJECTED: "rgba(185, 28, 28, 0.82)",
+        CLEAN_CANDIDATE: "rgba(21, 128, 61, 0.78)",
+        BORDERLINE_REVIEW: "rgba(180, 83, 9, 0.85)",
+        ARTIFACT_REJECTED: "rgba(185, 28, 28, 0.88)",
       };
-      rows.forEach((r) => {
-        const px = xOf(r.phot_g_mean_mag);
+      plotItems.forEach(({ row: r, disp }) => {
+        const px = xOf(disp.mag);
         const py = yOf(r.reliability_score);
-        ctx.fillStyle = colors[r.vetting_label] || "#1d4ed8";
-        ctx.beginPath();
-        ctx.arc(px, py, 3.0, 0, Math.PI * 2);
-        ctx.fill();
-        state.scatterPoints.push({ px, py, row: r });
+        const color = colors[r.vetting_label] || "#1d4ed8";
+        if (disp.isFallback) {
+          const rad = 4.2;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(px, py - rad);
+          ctx.lineTo(px + rad, py);
+          ctx.lineTo(px, py + rad);
+          ctx.lineTo(px - rad, py);
+          ctx.closePath();
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        state.scatterPoints.push({ px, py, row: r, disp });
       });
     }
 
@@ -1175,10 +1214,12 @@
       }
       if (best) {
         const r = best.row;
+        const d = best.disp;
+        const magText = d.isFallback ? `${d.band}=${d.mag.toFixed(2)} (fallback)` : `G=${d.mag.toFixed(2)}`;
         tip.style.display = "block";
-        tip.style.left = `${Math.min(rect.width - 190, best.px + 10)}px`;
+        tip.style.left = `${Math.min(rect.width - 210, best.px + 10)}px`;
         tip.style.top = `${Math.max(4, best.py - 32)}px`;
-        tip.textContent = `${r.source_id} | G=${Number(r.phot_g_mean_mag).toFixed(2)} | Rel=${Number(r.reliability_score).toFixed(3)} | ${r.primary_failure_mode}`;
+        tip.textContent = `${r.source_id} | ${magText} | Rel=${Number(r.reliability_score).toFixed(3)} | ${r.primary_failure_mode}`;
       } else {
         tip.style.display = "none";
       }

@@ -8,10 +8,11 @@ from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
+from sklearn.neighbors import BallTree
 
 from .cache import CatalogCache
-from .config import ALL_SURVEYS, FAILURE_MODE_LABELS, QueryConfig
-from .metrics import compute_all_metrics
+from .config import ALL_SURVEYS, CROSSMATCH_RADIUS_ARCSEC, FAILURE_MODE_LABELS, QueryConfig
+from .metrics import compute_all_metrics, propagate_positions_deg
 from .queries import (
     MultiSurveyData,
     build_crossmatched_table,
@@ -19,6 +20,8 @@ from .queries import (
     fetch_field_catalogs,
 )
 from .scorer import score_candidates
+
+_ARCSEC_TO_RAD = np.pi / (180.0 * 3600.0)
 
 
 @dataclass
@@ -227,6 +230,111 @@ def prepare_candidates_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def crossmatch_gaia_csv_with_pm(
+    base_df: pd.DataFrame,
+    gaia_df: pd.DataFrame | None,
+    max_sep_arcsec: float = CROSSMATCH_RADIUS_ARCSEC["gaia_csv"],
+) -> pd.DataFrame:
+    """Match uploaded coordinates against Gaia DR3 at J2016.0 and J2000.0 (PM-propagated).
+
+    Selects the nearest Gaia source within ``max_sep_arcsec`` (default 15"),
+    evaluating both Gaia J2016.0 coordinates and J2000.0 positions propagated
+    backward by 16 yr using ``(pmra, pmdec)`` so high-PM J2000 inputs match cleanly.
+    """
+    out = base_df.copy()
+    gaia_cols = [
+        "source_id", "pmra", "pmdec", "parallax", "ruwe",
+        "phot_g_mean_mag", "phot_g_mean_flux_over_error",
+        "phot_bp_mean_mag", "phot_rp_mean_mag", "phot_bp_rp_excess_factor",
+    ]
+    has_user_id = "source_id" in out.columns and out["source_id"].astype(str).str.strip().ne("").all()
+    rename = {"source_id": "gaia_source_id"} if has_user_id else {}
+
+    out["gaia_matched"] = False
+    out["gaia_sep_arcsec"] = np.nan
+    out["gaia_j2016_ra"] = np.nan
+    out["gaia_j2016_dec"] = np.nan
+    for col in gaia_cols:
+        target = rename.get(col, col)
+        if target not in out.columns:
+            out[target] = "" if col == "source_id" else np.nan
+
+    if gaia_df is None or len(gaia_df) == 0 or len(out) == 0:
+        return out
+
+    g_ra16 = pd.to_numeric(gaia_df["ra"], errors="coerce").to_numpy(dtype=float)
+    g_dec16 = pd.to_numeric(gaia_df["dec"], errors="coerce").to_numpy(dtype=float)
+    valid_g = np.isfinite(g_ra16) & np.isfinite(g_dec16)
+    if not np.any(valid_g):
+        return out
+
+    g_sub = gaia_df.loc[valid_g].reset_index(drop=True)
+    ra16 = pd.to_numeric(g_sub["ra"], errors="coerce").to_numpy(dtype=float)
+    dec16 = pd.to_numeric(g_sub["dec"], errors="coerce").to_numpy(dtype=float)
+    pmra = pd.to_numeric(g_sub.get("pmra", np.nan), errors="coerce").to_numpy(dtype=float)
+    pmdec = pd.to_numeric(g_sub.get("pmdec", np.nan), errors="coerce").to_numpy(dtype=float)
+    ra00, dec00 = propagate_positions_deg(ra16, dec16, pmra, pmdec, dt_yr=-16.0)
+
+    tree16 = BallTree(np.deg2rad(np.column_stack([dec16, ra16])), metric="haversine")
+    tree00 = BallTree(np.deg2rad(np.column_stack([dec00, ra00])), metric="haversine")
+
+    base_ra = pd.to_numeric(out["ra"], errors="coerce").to_numpy(dtype=float)
+    base_dec = pd.to_numeric(out["dec"], errors="coerce").to_numpy(dtype=float)
+    valid_b = np.isfinite(base_ra) & np.isfinite(base_dec)
+    if not np.any(valid_b):
+        return out
+
+    q_rad = np.deg2rad(np.column_stack([base_dec[valid_b], base_ra[valid_b]]))
+    d16, i16 = tree16.query(q_rad, k=1)
+    d00, i00 = tree00.query(q_rad, k=1)
+    sep16 = d16[:, 0] / _ARCSEC_TO_RAD
+    sep00 = d00[:, 0] / _ARCSEC_TO_RAD
+
+    positions = np.where(valid_b)[0]
+    matched_flag = np.zeros(len(out), dtype=bool)
+    sep_arr = np.full(len(out), np.nan, dtype=float)
+    anchor_ra = np.full(len(out), np.nan, dtype=float)
+    anchor_dec = np.full(len(out), np.nan, dtype=float)
+    match_idx = np.full(len(out), -1, dtype=int)
+
+    for k, pos in enumerate(positions):
+        s16, s00 = float(sep16[k]), float(sep00[k])
+        # Prefer J2016 match if within 1.5"; otherwise pick nearest across J2016 and J2000 within 15"
+        if s16 <= 1.5 or s16 <= s00:
+            best_sep, best_idx = s16, int(i16[k, 0])
+        else:
+            best_sep, best_idx = s00, int(i00[k, 0])
+
+        if best_sep <= max_sep_arcsec:
+            matched_flag[pos] = True
+            sep_arr[pos] = round(best_sep, 3)
+            match_idx[pos] = best_idx
+            anchor_ra[pos] = ra16[best_idx]
+            anchor_dec[pos] = dec16[best_idx]
+
+    out["gaia_matched"] = matched_flag
+    out["gaia_sep_arcsec"] = sep_arr
+    out["gaia_j2016_ra"] = anchor_ra
+    out["gaia_j2016_dec"] = anchor_dec
+
+    mask = match_idx >= 0
+    for col in gaia_cols:
+        target = rename.get(col, col)
+        if col not in g_sub.columns:
+            continue
+        vals = g_sub[col].to_numpy()
+        if col == "source_id":
+            arr = np.full(len(out), "", dtype=object)
+            arr[mask] = vals[match_idx[mask]].astype(str)
+            out[target] = pd.Series(arr, index=out.index, dtype=object)
+        else:
+            arr_num = np.full(len(out), np.nan, dtype=float)
+            arr_num[mask] = pd.to_numeric(vals[match_idx[mask]], errors="coerce")
+            out[target] = arr_num
+
+    return out
+
+
 def run_csv_vetting(
     candidates_df: pd.DataFrame,
     enabled_surveys: Iterable[str] | None = None,
@@ -247,6 +355,13 @@ def run_csv_vetting(
         config=cfg,
         cache=cache,
     )
+
+    if active_bundle.gaia is not None:
+        base_df = crossmatch_gaia_csv_with_pm(
+            base_df,
+            active_bundle.gaia.table,
+            max_sep_arcsec=CROSSMATCH_RADIUS_ARCSEC["gaia_csv"],
+        )
 
     merged = build_crossmatched_table(base_df, active_bundle, is_gaia_base=False)
     metrics_out = compute_all_metrics(

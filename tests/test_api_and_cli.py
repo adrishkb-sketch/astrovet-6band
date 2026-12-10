@@ -221,10 +221,34 @@ def test_gaia_vizier_fallback_and_csv_5arcsec_match() -> None:
     assert np.isclose(res.table.loc[0, "phot_g_mean_flux_over_error"], 500.0)
     assert np.isclose(res.table.loc[0, "phot_bp_rp_excess_factor"], 1.19)
 
-    # CSV crossmatch at 3.2" (> 1.5" but <= 5.0") should match the Gaia source
+    # CSV crossmatch at 3.2" (> 1.5" but <= 15.0") should match the Gaia source
     cand_df = pd.DataFrame({"source_id": ["offset_star"], "ra": [29.4200 + (3.2 / 3600.0) / np.cos(np.deg2rad(37.78))], "dec": [37.7800]})
     bundle = MultiSurveyData(gaia=res)
     vet = run_csv_vetting(cand_df, enabled_surveys=("gaia",), config=cfg, bundle=bundle)
     assert np.isclose(vet.table.loc[0, "phot_g_mean_mag"], 13.0)
     assert vet.table.loc[0, "vetting_label"] != "CLEAN_CANDIDATE"
+
+    # High-PM J2000 input coordinate (star moved ~160" in Dec from J2000 to J2016)
+    pm_gaia = pd.DataFrame(
+        {
+            "source_id": ["4472832130942575872"],
+            "ra": [269.4485],
+            "dec": [4.7394],
+            "pmra": [-801.55],
+            "pmdec": [10362.4],  # +10.36"/yr -> dt=-16yr -> -165.8" = -0.04605 deg -> 4.69335
+            "parallax": [546.98],
+            "ruwe": [1.05],
+            "phot_g_mean_mag": [8.19],
+            "phot_g_mean_flux_over_error": [2500.0],
+            "phot_bp_mean_mag": [9.79],
+            "phot_rp_mean_mag": [6.98],
+            "phot_bp_rp_excess_factor": [1.31],
+        }
+    )
+    pm_cand = pd.DataFrame({"source_id": ["Barnard_J2000"], "ra": [269.4521], "dec": [4.6934]})
+    pm_bundle = MultiSurveyData(gaia=SurveyFetchResult("gaia", pm_gaia, True, "mock"))
+    pm_vet = run_csv_vetting(pm_cand, enabled_surveys=("gaia",), config=cfg, bundle=pm_bundle)
+    assert pm_vet.table.loc[0, "gaia_matched"] == True
+    assert np.isclose(pm_vet.table.loc[0, "phot_g_mean_mag"], 8.19)
+    assert pm_vet.table.loc[0, "vetting_label"] == "ARTIFACT_REJECTED"
 

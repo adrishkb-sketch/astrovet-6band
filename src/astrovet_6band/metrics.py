@@ -146,8 +146,12 @@ def compute_blending_risk(
     tightest 2nd-nearest-neighbor angular crowding across epochs.
     """
     n = len(df)
-    ra = _num_col(df, "ra")
-    dec = _num_col(df, "dec")
+    ra_raw = _num_col(df, "ra")
+    dec_raw = _num_col(df, "dec")
+    gaia_ra = _num_col(df, "gaia_j2016_ra")
+    gaia_dec = _num_col(df, "gaia_j2016_dec")
+    ra = np.where(np.isfinite(gaia_ra), gaia_ra, ra_raw)
+    dec = np.where(np.isfinite(gaia_dec), gaia_dec, dec_raw)
     pmra = _num_col(df, "pmra")
     pmdec = _num_col(df, "pmdec")
 

@@ -755,7 +755,7 @@ def fetch_csv_catalogs(
     if len(ra) == 0:
         return MultiSurveyData()
 
-    cones = _cluster_sky_points(ra, dec, max_cluster_radius_deg=0.25, pad_deg=0.015)
+    cones = _cluster_sky_points(ra, dec, max_cluster_radius_deg=0.25, pad_deg=0.055)
     if len(cones) == 1:
         c_ra, c_dec, c_rad = cones[0]
         return fetch_field_catalogs(c_ra, c_dec, c_rad, enabled_surveys, cfg, c)
@@ -903,7 +903,7 @@ def build_crossmatched_table(
     """Merge all fetched survey counterparts onto ``base_df``."""
     df = base_df.copy()
 
-    if not is_gaia_base and bundle.gaia is not None:
+    if not is_gaia_base and bundle.gaia is not None and "gaia_matched" not in df.columns:
         gaia_cols = [
             "source_id", "pmra", "pmdec", "parallax", "ruwe",
             "phot_g_mean_mag", "phot_g_mean_flux_over_error",
@@ -921,8 +921,6 @@ def build_crossmatched_table(
             "gaia",
             gaia_cols,
             rename_map=rename,
-            bright_col="phot_g_mean_mag",
-            strict_nearest_arcsec=1.5,
         )
     elif is_gaia_base:
         df["gaia_matched"] = True

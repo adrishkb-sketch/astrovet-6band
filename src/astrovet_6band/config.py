@@ -51,7 +51,7 @@ DEFAULT_RISK_WEIGHTS: Final[dict[str, float]] = {
 # Cross-match radii in arcseconds for associating counterparts to Gaia/input positions.
 CROSSMATCH_RADIUS_ARCSEC: Final[dict[str, float]] = {
     "gaia": 1.5,
-    "gaia_csv": 5.0,
+    "gaia_csv": 15.0,
     "ps1": 1.5,
     "ztf": 1.5,
     "twomass": 2.0,
