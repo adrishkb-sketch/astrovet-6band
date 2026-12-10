@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>astrovet-6band — Multi-Survey Outlier-Vetting Workbench</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f0f3f8;
+      --border: #d8e0ea;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --clean: #15803d;
+      --clean-bg: #dcfce7;
+      --borderline: #b45309;
+      --borderline-bg: #fef3c7;
+      --rejected: #b91c1c;
+      --rejected-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      font-size: 14px;
+    }
+
+    header {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 24px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      font-family: var(--mono);
+    }
+
+    .brand span {
+      font-size: 12.5px;
+      color: #94a3b8;
+    }
+
+    .header-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 24px 40px;
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+
+    .card-title {
+      margin: 0 0 12px 0;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+
+    .tab-btn {
+      background: var(--surface-alt);
+      border: none;
+      padding: 9px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    input[type="number"],
+    input[type="text"],
+    select {
+      width: 100%;
+      padding: 7px 9px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--text);
+      background: #ffffff;
+    }
+
+    .presets {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .preset-btn {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 10px;
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+      color: var(--text);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .preset-btn:hover { border-color: var(--accent); background: #eff6ff; }
+    .preset-coords { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 6px;
+      padding: 18px 12px;
+      text-align: center;
+      background: var(--surface-alt);
+      cursor: pointer;
+      margin-bottom: 12px;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: #eff6ff;
+    }
+
+    .dropzone p { margin: 4px 0; font-size: 12.5px; color: var(--text-muted); }
+    .dropzone strong { color: var(--text); }
+
+    .survey-box {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 12px;
+    }
+
+    .survey-quick {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .mini-btn {
+      flex: 1;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      border-radius: 4px;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .mini-btn:hover { border-color: var(--accent); }
+
+    .survey-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .survey-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: #ffffff;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .primary-btn {
+      width: 100%;
+      padding: 10px 14px;
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      border-radius: 6px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .primary-btn:hover { background: var(--accent-hover); }
+    .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+
+    .status-banner {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-family: var(--mono);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      display: none;
+    }
+
+    .status-banner.visible { display: block; }
+    .status-banner.error { background: var(--rejected-bg); color: var(--rejected); border-color: #fca5a5; }
+
+    .survey-status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+    }
+
+    .srv-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+
+    .srv-pill.ok { border-color: #86efac; background: #f0fdf4; color: #166534; }
+    .srv-pill.oof { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+    .srv-pill.err { border-color: #fca5a5; background: #fef2f2; color: #991b1b; }
+
+    .main-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 768px) {
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .kpi-val {
+      margin-top: 4px;
+      font-size: 24px;
+      font-weight: 700;
+      font-family: var(--mono);
+      color: var(--text);
+    }
+
+    .kpi-sub {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .compare-banner {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-family: var(--mono);
+      display: none;
+    }
+
+    .compare-banner.visible { display: block; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+    }
+
+    canvas {
+      width: 100%;
+      height: 290px;
+      display: block;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 6px 8px;
+      border-radius: 4px;
+      display: none;
+      z-index: 20;
+      white-space: nowrap;
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .toolbar-left {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .toolbar-right {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .search-input {
+      width: 220px !important;
+      font-family: var(--sans) !important;
+    }
+
+    .filter-select {
+      width: 170px !important;
+      font-family: var(--sans) !important;
+    }
+
+    .export-btn {
+      padding: 7px 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+    }
+
+    .export-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .export-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th {
+      background: var(--surface-alt);
+      text-align: left;
+      padding: 9px 10px;
+      font-weight: 700;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    th:hover { color: var(--text); }
+
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid #eef2f7;
+      font-family: var(--mono);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    tr:hover td { background: #f8fafc; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .badge-clean { background: var(--clean-bg); color: var(--clean); }
+    .badge-borderline { background: var(--borderline-bg); color: var(--borderline); }
+    .badge-rejected { background: var(--rejected-bg); color: var(--rejected); }
+
+    .ext-links a {
+      color: var(--accent);
+      text-decoration: none;
+      margin-right: 7px;
+      font-weight: 600;
+      font-family: var(--sans);
+      font-size: 11.5px;
+    }
+
+    .ext-links a:hover { text-decoration: underline; }
+
+    .pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .page-btns { display: flex; gap: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>astrovet-6band</h1>
+      <span>Multi-Survey Photometric &amp; Astrometric Outlier-Vetting Engine</span>
+    </div>
+    <div class="header-meta">
+      <span>Gaia DR3 · PS1 DR2 · ZTF DR24 · 2MASS · AllWISE · SDSS/GALEX</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Left Input & Survey Toggle Panel -->
+    <aside class="card">
+      <h2 class="card-title">Input &amp; Survey Configuration</h2>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="field">Sky Cone Benchmark</button>
+        <button type="button" class="tab-btn" data-tab="csv">Upload Candidate CSV</button>
+      </div>
+
+      <!-- Tab 1: Sky Cone -->
+      <section id="tab-field" class="tab-panel active">
+        <div class="presets">
+          <button type="button" class="preset-btn" data-ra="29.42" data-dec="37.78" data-radius="0.5">
+            <span><strong>NGC 752</strong> Open Cluster</span>
+            <span class="preset-coords">[29.42, 37.78, 0.5°]</span>
+          </button>
+          <button type="button" class="preset-btn" data-ra="180.0" data-dec="60.0" data-radius="0.5">
+            <span><strong>High-Latitude</strong> Control Field</span>
+            <span class="preset-coords">[180.0, 60.0, 0.5°]</span>
+          </button>
+        </div>
+
+        <div class="form-grid">
+          <div>
+            <label for="raInput">RA (deg)</label>
+            <input id="raInput" type="number" step="0.0001" value="29.42" min="0" max="360" />
+          </div>
+          <div>
+            <label for="decInput">Dec (deg)</label>
+            <input id="decInput" type="number" step="0.0001" value="37.78" min="-90" max="90" />
+          </div>
+          <div>
+            <label for="radiusInput">Radius (deg)</label>
+            <input id="radiusInput" type="number" step="0.05" value="0.5" min="0.02" max="2.5" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 2: CSV Upload -->
+      <section id="tab-csv" class="tab-panel">
+        <div id="dropzone" class="dropzone">
+          <p><strong>Drag &amp; drop candidate CSV</strong></p>
+          <p>or click to browse (<code>ra, dec</code> + optional <code>source_id, anomaly_score</code>)</p>
+          <p id="csvFileName" style="font-family: var(--mono); color: var(--accent); margin-top: 6px;"></p>
+          <input id="csvFileInput" type="file" accept=".csv,text/csv" style="display: none;" />
+        </div>
+      </section>
+
+      <!-- Survey Toggles -->
+      <div class="survey-box">
+        <label>Active Surveys (Compare 3-Survey vs. 6-Survey Rejection)</label>
+        <div class="survey-quick">
+          <button type="button" class="mini-btn" id="btnAll6">All 6 Surveys</button>
+          <button type="button" class="mini-btn" id="btnOpt3">3-Survey Optical</button>
+        </div>
+        <div class="survey-list">
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="gaia" checked /> Gaia DR3</label>
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="ps1" checked /> Pan-STARRS1</label>
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="ztf" checked /> ZTF DR24</label>
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="twomass" checked /> 2MASS</label>
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="allwise" checked /> AllWISE</label>
+          <label class="survey-item"><input type="checkbox" class="srv-cb" value="sdss_galex" checked /> SDSS/GALEX</label>
+        </div>
+      </div>
+
+      <button type="button" id="runBtn" class="primary-btn">Run 6-Band Vetting</button>
+      <div id="statusBanner" class="status-banner"></div>
+      <div id="surveyStatusStrip" class="survey-status-strip"></div>
+    </aside>
+
+    <!-- Right Results & Visual Analysis Panel -->
+    <section class="main-col">
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Sources</div>
+          <div id="kpiTotal" class="kpi-val">—</div>
+          <div id="kpiElapsed" class="kpi-sub">Run a cone or CSV query</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Clean Candidates</div>
+          <div id="kpiClean" class="kpi-val" style="color: var(--clean);">—</div>
+          <div id="kpiCleanCount" class="kpi-sub">Reliability &ge; 0.75</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Artifacts Rejected</div>
+          <div id="kpiRejected" class="kpi-val" style="color: var(--rejected);">—</div>
+          <div id="kpiRejectedCount" class="kpi-sub">Reliability &lt; 0.45</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Mean Reliability Score</div>
+          <div id="kpiMeanRel" class="kpi-val">—</div>
+          <div id="kpiBorderlineCount" class="kpi-sub">Borderline: 0.45–0.75</div>
+        </div>
+      </div>
+
+      <div id="compareBanner" class="compare-banner"></div>
+
+      <!-- Charts -->
+      <div class="charts-grid">
+        <div class="card">
+          <h3 class="card-title">Reliability Score vs. Gaia G Magnitude</h3>
+          <div class="chart-wrap">
+            <canvas id="scatterCanvas"></canvas>
+            <div id="scatterTooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 class="card-title">Rejection Breakdown by Failure Mode</h3>
+          <div class="chart-wrap">
+            <canvas id="barCanvas"></canvas>
+            <div id="barTooltip" class="chart-tooltip"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Table & Export -->
+      <div class="card">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <input id="searchInput" class="search-input" type="text" placeholder="Search source_id or failure mode..." />
+            <select id="labelFilter" class="filter-select">
+              <option value="ALL">All Labels</option>
+              <option value="CLEAN_CANDIDATE">CLEAN_CANDIDATE</option>
+              <option value="BORDERLINE_REVIEW">BORDERLINE_REVIEW</option>
+              <option value="ARTIFACT_REJECTED">ARTIFACT_REJECTED</option>
+            </select>
+          </div>
+          <div class="toolbar-right">
+            <button type="button" id="exportCsvBtn" class="export-btn" disabled>Export Vetted CSV</button>
+            <button type="button" id="exportJsonBtn" class="export-btn" disabled>Export Benchmark JSON</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-sort="source_id">source_id</th>
+                <th data-sort="ra">RA (deg)</th>
+                <th data-sort="dec">Dec (deg)</th>
+                <th data-sort="phot_g_mean_mag">G mag</th>
+                <th data-sort="reliability_score">Reliability</th>
+                <th data-sort="vetting_label">Label</th>
+                <th data-sort="primary_failure_mode">Primary Failure Mode</th>
+                <th>External Catalogs</th>
+              </tr>
+            </thead>
+            <tbody id="resultsTbody">
+              <tr>
+                <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 28px;">
+                  Select a sky preset or upload a candidate CSV to run multi-survey vetting.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pagination">
+          <span id="pageInfo">0 rows</span>
+          <div class="page-btns">
+            <button type="button" id="prevPageBtn" class="mini-btn" disabled>&larr; Prev</button>
+            <button type="button" id="nextPageBtn" class="mini-btn" disabled>Next &rarr;</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      activeTab: "field",
+      csvFile: null,
+      data: null,
+      prevSummary: null,
+      filteredRows: [],
+      sortKey: "reliability_score",
+      sortAsc: true,
+      page: 1,
+      pageSize: 50,
+      scatterPoints: [],
+      barRects: [],
+    };
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        state.activeTab = btn.dataset.tab;
+        document.getElementById(`tab-${state.activeTab}`).classList.add("active");
+      });
+    });
+
+    // Presets
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("raInput").value = btn.dataset.ra;
+        document.getElementById("decInput").value = btn.dataset.dec;
+        document.getElementById("radiusInput").value = btn.dataset.radius;
+        runVetting();
+      });
+    });
+
+    // Quick survey buttons
+    document.getElementById("btnAll6").addEventListener("click", () => {
+      document.querySelectorAll(".srv-cb").forEach((cb) => { cb.checked = true; });
+      if (state.data) runVetting();
+    });
+    document.getElementById("btnOpt3").addEventListener("click", () => {
+      const opt3 = new Set(["gaia", "ps1", "ztf"]);
+      document.querySelectorAll(".srv-cb").forEach((cb) => { cb.checked = opt3.has(cb.value); });
+      if (state.data) runVetting();
+    });
+
+    // Drag-and-drop CSV
+    const dropzone = document.getElementById("dropzone");
+    const csvInput = document.getElementById("csvFileInput");
+    dropzone.addEventListener("click", () => csvInput.click());
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) {
+        state.csvFile = e.dataTransfer.files[0];
+        document.getElementById("csvFileName").textContent = state.csvFile.name;
+      }
+    });
+    csvInput.addEventListener("change", () => {
+      if (csvInput.files.length > 0) {
+        state.csvFile = csvInput.files[0];
+        document.getElementById("csvFileName").textContent = state.csvFile.name;
+      }
+    });
+
+    function getSelectedSurveys() {
+      return Array.from(document.querySelectorAll(".srv-cb:checked")).map((cb) => cb.value);
+    }
+
+    function showStatus(msg, isError = false) {
+      const el = document.getElementById("statusBanner");
+      el.textContent = msg;
+      el.className = isError ? "status-banner visible error" : "status-banner visible";
+    }
+
+    async function runVetting() {
+      const surveys = getSelectedSurveys();
+      if (surveys.length === 0) {
+        showStatus("Select at least one survey to run vetting.", true);
+        return;
+      }
+
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      showStatus(`Querying ${surveys.length} surveys... (cached cones resolve instantly)`);
+
+      try {
+        let resp;
+        if (state.activeTab === "field") {
+          const ra = parseFloat(document.getElementById("raInput").value);
+          const dec = parseFloat(document.getElementById("decInput").value);
+          const radius = parseFloat(document.getElementById("radiusInput").value);
+          resp = await fetch("/api/vet/field", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ra, dec, radius, surveys }),
+          });
+        } else {
+          if (!state.csvFile) {
+            showStatus("Please drop or select a candidate CSV file first.", true);
+            btn.disabled = false;
+            return;
+          }
+          const fd = new FormData();
+          fd.append("file", state.csvFile);
+          fd.append("surveys", JSON.stringify(surveys));
+          resp = await fetch("/api/vet/csv", { method: "POST", body: fd });
+        }
+
+        const payload = await resp.json();
+        if (!resp.ok) {
+          throw new Error(payload.detail || `HTTP ${resp.status}`);
+        }
+
+        if (state.data && state.data.summary) {
+          state.prevSummary = state.data.summary;
+        }
+        state.data = payload;
+        state.page = 1;
+        renderAll();
+        showStatus(
+          `Completed in ${payload.summary.elapsed_sec}s across ${payload.summary.enabled_surveys.length} survey(s).`
+        );
+      } catch (err) {
+        showStatus(`Error: ${err.message}`, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    document.getElementById("runBtn").addEventListener("click", runVetting);
+
+    function renderAll() {
+      const { summary, survey_status } = state.data;
+      document.getElementById("kpiTotal").textContent = summary.total_sources.toLocaleString();
+      document.getElementById("kpiElapsed").textContent = `Mode: ${summary.query_mode} (${summary.elapsed_sec}s)`;
+      document.getElementById("kpiClean").textContent = `${summary.clean_pct.toFixed(1)}%`;
+      document.getElementById("kpiCleanCount").textContent = `${summary.clean_count} sources (≥ 0.75)`;
+      document.getElementById("kpiRejected").textContent = `${summary.rejected_pct.toFixed(1)}%`;
+      document.getElementById("kpiRejectedCount").textContent = `${summary.rejected_count} sources (< 0.45)`;
+      document.getElementById("kpiMeanRel").textContent = summary.mean_reliability_score.toFixed(3);
+      document.getElementById("kpiBorderlineCount").textContent = `Borderline: ${summary.borderline_count} (${summary.borderline_pct.toFixed(1)}%)`;
+
+      // Comparison delta banner when survey subset changes on same target count
+      const cmpEl = document.getElementById("compareBanner");
+      if (
+        state.prevSummary &&
+        state.prevSummary.total_sources === summary.total_sources &&
+        state.prevSummary.enabled_surveys.join(",") !== summary.enabled_surveys.join(",")
+      ) {
+        const dRej = (summary.rejected_pct - state.prevSummary.rejected_pct).toFixed(1);
+        const sign = Number(dRej) >= 0 ? "+" : "";
+        cmpEl.textContent =
+          `Survey Comparison (${state.prevSummary.enabled_surveys.length}→${summary.enabled_surveys.length} surveys): ` +
+          `Rejected ${state.prevSummary.rejected_pct.toFixed(1)}% → ${summary.rejected_pct.toFixed(1)}% (${sign}${dRej}%), ` +
+          `Mean Reliability ${state.prevSummary.mean_reliability_score.toFixed(3)} → ${summary.mean_reliability_score.toFixed(3)}`;
+        cmpEl.classList.add("visible");
+      } else {
+        cmpEl.classList.remove("visible");
+      }
+
+      // Survey status strip
+      const strip = document.getElementById("surveyStatusStrip");
+      strip.innerHTML = "";
+      Object.entries(survey_status).forEach(([srv, info]) => {
+        const span = document.createElement("span");
+        const cls = info.status === "ok" ? "ok" : info.status === "out_of_footprint" ? "oof" : "err";
+        span.className = `srv-pill ${cls}`;
+        const tag = info.cache_hit ? "cache" : info.status;
+        span.textContent = `${srv}: ${info.row_count} (${tag})`;
+        strip.appendChild(span);
+      });
+
+      document.getElementById("exportCsvBtn").disabled = false;
+      document.getElementById("exportJsonBtn").disabled = false;
+
+      applyTableFilters();
+      drawScatterChart();
+      drawBarChart();
+    }
+
+    // Table filtering, sorting, pagination
+    function applyTableFilters() {
+      if (!state.data) return;
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const lbl = document.getElementById("labelFilter").value;
+
+      let rows = state.data.sources.filter((r) => {
+        if (lbl !== "ALL" && r.vetting_label !== lbl) return false;
+        if (q) {
+          const sid = String(r.source_id || "").toLowerCase();
+          const mode = String(r.primary_failure_mode || "").toLowerCase();
+          const vlbl = String(r.vetting_label || "").toLowerCase();
+          if (!sid.includes(q) && !mode.includes(q) && !vlbl.includes(q)) return false;
+        }
+        return true;
+      });
+
+      rows.sort((a, b) => {
+        const va = a[state.sortKey];
+        const vb = b[state.sortKey];
+        if (va == null && vb == null) return 0;
+        if (va == null) return 1;
+        if (vb == null) return -1;
+        if (typeof va === "number" && typeof vb === "number") {
+          return state.sortAsc ? va - vb : vb - va;
+        }
+        return state.sortAsc
+          ? String(va).localeCompare(String(vb))
+          : String(vb).localeCompare(String(va));
+      });
+
+      state.filteredRows = rows;
+      renderTablePage();
+    }
+
+    function renderTablePage() {
+      const tbody = document.getElementById("resultsTbody");
+      const total = state.filteredRows.length;
+      const maxPage = Math.max(1, Math.ceil(total / state.pageSize));
+      state.page = Math.min(state.page, maxPage);
+      const start = (state.page - 1) * state.pageSize;
+      const slice = state.filteredRows.slice(start, start + state.pageSize);
+
+      if (slice.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No matching sources.</td></tr>';
+      } else {
+        tbody.innerHTML = slice.map((r) => {
+          const badgeCls =
+            r.vetting_label === "CLEAN_CANDIDATE"
+              ? "badge-clean"
+              : r.vetting_label === "BORDERLINE_REVIEW"
+              ? "badge-borderline"
+              : "badge-rejected";
+          const gMag = r.phot_g_mean_mag != null ? Number(r.phot_g_mean_mag).toFixed(2) : "—";
+          const ra = Number(r.ra);
+          const dec = Number(r.dec);
+          const aladinUrl = `https://aladin.cds.unistra.fr/AladinLite/?target=${ra.toFixed(6)}%20${dec.toFixed(6)}&fov=0.03`;
+          const simbadUrl = `https://simbad.cds.unistra.fr/simbad/sim-coo?Coord=${ra.toFixed(6)}%20${dec.toFixed(6)}&Radius=5&Radius.unit=arcsec`;
+          const vizierUrl = `https://vizier.cds.unistra.fr/viz-bin/VizieR?-c=${ra.toFixed(6)}%20${dec.toFixed(6)}&-c.rs=5`;
+          return `<tr>
+            <td>${escapeHtml(String(r.source_id || ""))}</td>
+            <td>${ra.toFixed(5)}</td>
+            <td>${dec.toFixed(5)}</td>
+            <td>${gMag}</td>
+            <td><strong>${Number(r.reliability_score).toFixed(3)}</strong></td>
+            <td><span class="badge ${badgeCls}">${r.vetting_label}</span></td>
+            <td>${escapeHtml(String(r.primary_failure_mode || "None"))}</td>
+            <td class="ext-links">
+              <a href="${aladinUrl}" target="_blank" rel="noopener">Aladin</a>
+              <a href="${simbadUrl}" target="_blank" rel="noopener">SIMBAD</a>
+              <a href="${vizierUrl}" target="_blank" rel="noopener">VizieR</a>
+            </td>
+          </tr>`;
+        }).join("");
+      }
+
+      document.getElementById("pageInfo").textContent =
+        total === 0 ? "0 rows" : `Showing ${start + 1}–${Math.min(start + state.pageSize, total)} of ${total} rows (page ${state.page}/${maxPage})`;
+      document.getElementById("prevPageBtn").disabled = state.page <= 1;
+      document.getElementById("nextPageBtn").disabled = state.page >= maxPage;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[m]);
+    }
+
+    document.getElementById("searchInput").addEventListener("input", () => { state.page = 1; applyTableFilters(); });
+    document.getElementById("labelFilter").addEventListener("change", () => { state.page = 1; applyTableFilters(); });
+    document.getElementById("prevPageBtn").addEventListener("click", () => { state.page--; renderTablePage(); });
+    document.getElementById("nextPageBtn").addEventListener("click", () => { state.page++; renderTablePage(); });
+    document.querySelectorAll("th[data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const key = th.dataset.sort;
+        if (state.sortKey === key) state.sortAsc = !state.sortAsc;
+        else { state.sortKey = key; state.sortAsc = true; }
+        applyTableFilters();
+      });
+    });
+
+    // Export CSV & JSON
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      if (!state.data || state.data.sources.length === 0) return;
+      const cols = Object.keys(state.data.sources[0]);
+      const lines = [cols.join(",")];
+      state.data.sources.forEach((row) => {
+        lines.push(cols.map((c) => {
+          const val = row[c] == null ? "" : String(row[c]);
+          return val.includes(",") || val.includes('"') ? `"${val.replace(/"/g, '""')}"` : val;
+        }).join(","));
+      });
+      downloadBlob(lines.join("\n"), "astrovet_vetted.csv", "text/csv;charset=utf-8;");
+    });
+
+    document.getElementById("exportJsonBtn").addEventListener("click", () => {
+      if (!state.data) return;
+      downloadBlob(JSON.stringify(state.data, null, 2), "astrovet_benchmark.json", "application/json");
+    });
+
+    function downloadBlob(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // HiDPI Canvas helper
+    function setupCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(300, Math.floor(rect.width));
+      const h = 290;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      return { ctx, w, h };
+    }
+
+    // Plot 1: Reliability Score vs. Gaia G Magnitude
+    function drawScatterChart() {
+      const canvas = document.getElementById("scatterCanvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, w, h);
+      state.scatterPoints = [];
+
+      const pad = { l: 48, r: 18, t: 22, b: 38 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+
+      const rows = (state.data ? state.data.sources : []).filter((r) => r.phot_g_mean_mag != null);
+      const gMin = rows.length ? Math.min(9.5, Math.floor(Math.min(...rows.map((r) => r.phot_g_mean_mag)))) : 9.0;
+      const gMax = rows.length ? Math.max(21.5, Math.ceil(Math.max(...rows.map((r) => r.phot_g_mean_mag)))) : 22.0;
+
+      const xOf = (g) => pad.l + ((g - gMin) / (gMax - gMin)) * pw;
+      const yOf = (rel) => pad.t + (1 - rel) * ph;
+
+      // Shaded dynamic range saturation & faint zones
+      ctx.fillStyle = "rgba(239, 68, 68, 0.08)";
+      if (13.5 > gMin) {
+        const xSat = Math.min(pad.l + pw, xOf(13.5));
+        ctx.fillRect(pad.l, pad.t, Math.max(0, xSat - pad.l), ph);
+      }
+      if (19.5 < gMax) {
+        const xFaint = Math.max(pad.l, xOf(19.5));
+        ctx.fillRect(xFaint, pad.t, Math.max(0, pad.l + pw - xFaint), ph);
+      }
+
+      // Grid & axes
+      ctx.strokeStyle = "#e2e8f0";
+      ctx.lineWidth = 1;
+      for (let y = 0; y <= 1.01; y += 0.25) {
+        const py = yOf(y);
+        ctx.beginPath(); ctx.moveTo(pad.l, py); ctx.lineTo(pad.l + pw, py); ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.font = "11px ui-monospace, monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(y.toFixed(2), pad.l - 6, py + 4);
+      }
+
+      const stepG = gMax - gMin > 10 ? 2 : 1;
+      for (let g = Math.ceil(gMin); g <= Math.floor(gMax); g += stepG) {
+        const px = xOf(g);
+        ctx.beginPath(); ctx.moveTo(px, pad.t); ctx.lineTo(px, pad.t + ph); ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "center";
+        ctx.fillText(String(g), px, pad.t + ph + 16);
+      }
+
+      // Threshold lines
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "#15803d";
+      ctx.beginPath(); ctx.moveTo(pad.l, yOf(0.75)); ctx.lineTo(pad.l + pw, yOf(0.75)); ctx.stroke();
+      ctx.strokeStyle = "#b91c1c";
+      ctx.beginPath(); ctx.moveTo(pad.l, yOf(0.45)); ctx.lineTo(pad.l + pw, yOf(0.45)); ctx.stroke();
+      ctx.restore();
+
+      // Axis titles
+      ctx.fillStyle = "#334155";
+      ctx.font = "11.5px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Gaia DR3 G Magnitude (shaded: G < 13.5 saturation, G > 19.5 faint floor)", pad.l + pw / 2, h - 6);
+
+      ctx.save();
+      ctx.translate(14, pad.t + ph / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Reliability Score", 0, 0);
+      ctx.restore();
+
+      // Plot points (downsample display only if > 3000 for crisp rendering)
+      const colors = {
+        CLEAN_CANDIDATE: "rgba(21, 128, 61, 0.72)",
+        BORDERLINE_REVIEW: "rgba(180, 83, 9, 0.80)",
+        ARTIFACT_REJECTED: "rgba(185, 28, 28, 0.82)",
+      };
+      rows.forEach((r) => {
+        const px = xOf(r.phot_g_mean_mag);
+        const py = yOf(r.reliability_score);
+        ctx.fillStyle = colors[r.vetting_label] || "#1d4ed8";
+        ctx.beginPath();
+        ctx.arc(px, py, 3.0, 0, Math.PI * 2);
+        ctx.fill();
+        state.scatterPoints.push({ px, py, row: r });
+      });
+    }
+
+    // Plot 2: Rejection Breakdown by Failure Mode
+    function drawBarChart() {
+      const canvas = document.getElementById("barCanvas");
+      const { ctx, w, h } = setupCanvas(canvas);
+      ctx.clearRect(0, 0, w, h);
+      state.barRects = [];
+
+      const counts = state.data ? state.data.summary.failure_mode_counts : {
+        "Blending": 0,
+        "PSF/Kron Morphology": 0,
+        "Dynamic Range": 0,
+        "BP/RP-RUWE": 0,
+        "IR Confusion": 0,
+      };
+      const entries = Object.entries(counts);
+      const maxVal = Math.max(1, ...entries.map(([, v]) => v));
+
+      const pad = { l: 138, r: 42, t: 18, b: 28 };
+      const pw = w - pad.l - pad.r;
+      const ph = h - pad.t - pad.b;
+      const rowH = ph / entries.length;
+      const barH = Math.min(28, rowH * 0.62);
+
+      const barColors = ["#1d4ed8", "#7c3aed", "#b45309", "#dc2626", "#0f766e"];
+
+      entries.forEach(([label, val], idx) => {
+        const yCenter = pad.t + idx * rowH + rowH / 2;
+        const barW = (val / maxVal) * pw;
+
+        ctx.fillStyle = "#334155";
+        ctx.font = "11.5px -apple-system, sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText(label, pad.l - 10, yCenter + 4);
+
+        ctx.fillStyle = "#eef2f7";
+        ctx.fillRect(pad.l, yCenter - barH / 2, pw, barH);
+
+        ctx.fillStyle = barColors[idx % barColors.length];
+        ctx.fillRect(pad.l, yCenter - barH / 2, barW, barH);
+
+        ctx.fillStyle = "#0f172a";
+        ctx.font = "11.5px ui-monospace, monospace";
+        ctx.textAlign = "left";
+        ctx.fillText(String(val), pad.l + barW + 6, yCenter + 4);
+
+        state.barRects.push({ x: pad.l, y: yCenter - barH / 2, w: pw, h: barH, label, val });
+      });
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "11px -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Flagged Sources (Borderline + Rejected) by Primary Driver", pad.l + pw / 2, h - 6);
+    }
+
+    // Hover tooltips
+    document.getElementById("scatterCanvas").addEventListener("mousemove", (e) => {
+      const tip = document.getElementById("scatterTooltip");
+      const rect = e.target.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      let best = null;
+      let bestD2 = 64;
+      for (const p of state.scatterPoints) {
+        const d2 = (p.px - mx) ** 2 + (p.py - my) ** 2;
+        if (d2 < bestD2) { bestD2 = d2; best = p; }
+      }
+      if (best) {
+        const r = best.row;
+        tip.style.display = "block";
+        tip.style.left = `${Math.min(rect.width - 190, best.px + 10)}px`;
+        tip.style.top = `${Math.max(4, best.py - 32)}px`;
+        tip.textContent = `${r.source_id} | G=${Number(r.phot_g_mean_mag).toFixed(2)} | Rel=${Number(r.reliability_score).toFixed(3)} | ${r.primary_failure_mode}`;
+      } else {
+        tip.style.display = "none";
+      }
+    });
+    document.getElementById("scatterCanvas").addEventListener("mouseleave", () => {
+      document.getElementById("scatterTooltip").style.display = "none";
+    });
+
+    window.addEventListener("resize", () => {
+      if (state.data) {
+        drawScatterChart();
+        drawBarChart();
+      }
+    });
+
+    // Initial blank chart frames
+    drawScatterChart();
+    drawBarChart();
+  </script>
+</body>
+</html>
+

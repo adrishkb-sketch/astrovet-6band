@@ -1,0 +1,44 @@
+# Python environments & packaging caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local query caches & large raw dumps
+cache/
+*.sqlite
+*.sqlite3
+*.db
+*.parquet
+*.fits
+
+# Draft manuscripts & LaTeX build files
+paper/
+manuscript/
+*.tex
+*.bib
+*.aux
+*.log
+*.out
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS clutter
+.DS_Store
+Thumbs.db
+
+# Generated paper figures & local outputs
+paper_assets/
