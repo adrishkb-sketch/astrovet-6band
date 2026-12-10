@@ -176,6 +176,69 @@ def _cached_query(
 # ---------------------------------------------------------------------------
 
 
+def _query_gaia_vizier_fallback(
+    ra: float,
+    dec: float,
+    radius_deg: float,
+    config: QueryConfig,
+) -> pd.DataFrame | None:
+    """Fall back to VizieR Gaia DR3 (``I/355/gaiadr3``) and normalize schema."""
+    viz_cols = [
+        "Source", "RA_ICRS", "DE_ICRS", "pmRA", "pmDE", "Plx", "RUWE",
+        "Gmag", "FG", "e_FG", "BPmag", "RPmag", "E(BP/RP)",
+    ]
+    coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
+    row_limit = max(500, min(int(config.max_gaia_rows), 5000))
+    for server in ("vizier.cfa.harvard.edu", "vizier.cds.unistra.fr"):
+        try:
+            v = Vizier(columns=viz_cols, row_limit=row_limit)
+            v.TIMEOUT = min(int(config.timeout_sec), 20)
+            v.VIZIER_SERVER = server
+            res = v.query_region(coord, radius=radius_deg * u.deg, catalog="I/355/gaiadr3")
+            if res is None or len(res) == 0:
+                return pd.DataFrame(
+                    columns=[
+                        "source_id", "ra", "dec", "pmra", "pmdec", "parallax", "ruwe",
+                        "phot_g_mean_mag", "phot_g_mean_flux_over_error",
+                        "phot_bp_mean_mag", "phot_rp_mean_mag", "phot_bp_rp_excess_factor",
+                    ]
+                )
+            raw = res[0].to_pandas()
+            fg = pd.to_numeric(raw.get("FG", np.nan), errors="coerce")
+            e_fg = pd.to_numeric(raw.get("e_FG", np.nan), errors="coerce")
+            flux_snr = np.where(np.isfinite(fg) & np.isfinite(e_fg) & (e_fg > 0), fg / e_fg, np.nan)
+
+            excess_col = "E(BP/RP)" if "E(BP/RP)" in raw.columns else (
+                "E_BP_RP_" if "E_BP_RP_" in raw.columns else None
+            )
+            excess_vals = (
+                pd.to_numeric(raw[excess_col], errors="coerce")
+                if excess_col is not None
+                else np.nan
+            )
+
+            df = pd.DataFrame(
+                {
+                    "source_id": raw["Source"].astype(str) if "Source" in raw.columns else "",
+                    "ra": pd.to_numeric(raw.get("RA_ICRS", np.nan), errors="coerce"),
+                    "dec": pd.to_numeric(raw.get("DE_ICRS", np.nan), errors="coerce"),
+                    "pmra": pd.to_numeric(raw.get("pmRA", np.nan), errors="coerce"),
+                    "pmdec": pd.to_numeric(raw.get("pmDE", np.nan), errors="coerce"),
+                    "parallax": pd.to_numeric(raw.get("Plx", np.nan), errors="coerce"),
+                    "ruwe": pd.to_numeric(raw.get("RUWE", np.nan), errors="coerce"),
+                    "phot_g_mean_mag": pd.to_numeric(raw.get("Gmag", np.nan), errors="coerce"),
+                    "phot_g_mean_flux_over_error": flux_snr,
+                    "phot_bp_mean_mag": pd.to_numeric(raw.get("BPmag", np.nan), errors="coerce"),
+                    "phot_rp_mean_mag": pd.to_numeric(raw.get("RPmag", np.nan), errors="coerce"),
+                    "phot_bp_rp_excess_factor": excess_vals,
+                }
+            )
+            return df
+        except Exception:
+            continue
+    return None
+
+
 def fetch_gaia_cone(
     ra: float,
     dec: float,
@@ -183,7 +246,7 @@ def fetch_gaia_cone(
     config: QueryConfig,
     cache: CatalogCache | None = None,
 ) -> SurveyFetchResult:
-    """Fetch Gaia DR3 astrometry and photometry via ``astroquery.gaia``."""
+    """Fetch Gaia DR3 astrometry and photometry with VizieR ``I/355/gaiadr3`` fallback."""
     params = {
         "ra": round(ra, 6),
         "dec": round(dec, 6),
@@ -206,7 +269,7 @@ def fetch_gaia_cone(
         ORDER BY _dist_deg ASC
         """
 
-        def _call() -> pd.DataFrame:
+        def _call_esa() -> pd.DataFrame:
             job = Gaia.launch_job(adql)
             tbl = job.get_results()
             df = tbl.to_pandas()
@@ -216,8 +279,28 @@ def fetch_gaia_cone(
                 df["source_id"] = df["source_id"].astype(str)
             return df
 
-        df = _with_retries(_call, config.max_retries, config.retry_backoff_sec)
-        return df, True, "gaiadr3.gaia_source"
+        esa_exc: Exception | None = None
+        try:
+            df_esa = _with_retries(_call_esa, config.max_retries, config.retry_backoff_sec)
+            if len(df_esa) > 0:
+                return df_esa, True, "gaiadr3.gaia_source"
+        except Exception as exc:
+            esa_exc = exc
+
+        # Automatic fallback to VizieR I/355/gaiadr3 when ESA Gaia fails or returns 0 rows
+        df_viz = _query_gaia_vizier_fallback(ra, dec, radius_deg, config)
+        if df_viz is not None:
+            return df_viz, True, "vizier.I/355/gaiadr3"
+
+        if esa_exc is not None:
+            raise esa_exc
+        return pd.DataFrame(
+            columns=[
+                "source_id", "ra", "dec", "pmra", "pmdec", "parallax", "ruwe",
+                "phot_g_mean_mag", "phot_g_mean_flux_over_error",
+                "phot_bp_mean_mag", "phot_rp_mean_mag", "phot_bp_rp_excess_factor",
+            ]
+        ), True, "gaiadr3.gaia_source"
 
     return _cached_query(cache, "gaia", params, config.use_cache, _run)
 
@@ -425,11 +508,14 @@ def fetch_allwise_cone(
 
     def _run() -> tuple[pd.DataFrame, bool, str]:
         cols = ["RAJ2000", "DEJ2000", "W1mag", "W2mag", "ccf", "ext_flg"]
+        viz_cols = ["RAJ2000", "DEJ2000", "W1mag", "W2mag", "ccf", "ex"]
         coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
 
         def _call() -> tuple[pd.DataFrame, str]:
-            df = _query_vizier_mirrors(coord, radius_deg, "II/328/allwise", cols, config.timeout_sec)
+            df = _query_vizier_mirrors(coord, radius_deg, "II/328/allwise", viz_cols, config.timeout_sec)
             if df is not None and len(df) > 0:
+                if "ex" in df.columns and "ext_flg" not in df.columns:
+                    df = df.rename(columns={"ex": "ext_flg"})
                 return _decode_string_cols(df, ["ccf"]), "vizier.II/328/allwise"
 
             adql = f"""
@@ -675,10 +761,14 @@ def fetch_csv_catalogs(
         return fetch_field_catalogs(c_ra, c_dec, c_rad, enabled_surveys, cfg, c)
 
     # Multi-cone parallel fetch for sparse all-sky CSV lists
-    per_cone = [
-        fetch_field_catalogs(c_ra, c_dec, c_rad, enabled_surveys, cfg, c)
-        for c_ra, c_dec, c_rad in cones
-    ]
+    per_cone: list[MultiSurveyData] = []
+    with ThreadPoolExecutor(max_workers=min(4, len(cones))) as pool:
+        futs = [
+            pool.submit(fetch_field_catalogs, c_ra, c_dec, c_rad, enabled_surveys, cfg, c)
+            for c_ra, c_dec, c_rad in cones
+        ]
+        for fut in as_completed(futs):
+            per_cone.append(fut.result())
     bundle = MultiSurveyData()
     for attr in ("gaia", "ps1", "ztf", "twomass", "allwise", "sdss", "galex"):
         res_list = [getattr(b, attr) for b in per_cone if getattr(b, attr) is not None]
@@ -701,8 +791,10 @@ def crossmatch_catalog(
     prefix: str,
     keep_cols: list[str],
     rename_map: dict[str, str] | None = None,
+    bright_col: str | None = None,
+    strict_nearest_arcsec: float = 1.5,
 ) -> pd.DataFrame:
-    """Attach nearest counterpart columns from ``cat_df`` to ``base_df``."""
+    """Attach nearest (or brightest within ``max_sep_arcsec``) counterpart columns."""
     out = base_df.copy()
     matched_col = f"{prefix}_matched"
     sep_col = f"{prefix}_sep_arcsec"
@@ -743,23 +835,43 @@ def crossmatch_catalog(
                 out[target_col] = np.nan
         return out
 
-    dists, idxs = tree.query(
-        np.deg2rad(np.column_stack([base_dec[valid_base], base_ra[valid_base]])),
-        k=1,
-    )
-    seps_arcsec = dists[:, 0] / _ARCSEC_TO_RAD
+    q_rad = np.deg2rad(np.column_stack([base_dec[valid_base], base_ra[valid_base]]))
     matched_positions = np.where(valid_base)[0]
-    within = seps_arcsec <= max_sep_arcsec
 
     matched_flag = np.zeros(len(out), dtype=bool)
     sep_arr = np.full(len(out), np.nan, dtype=float)
-    matched_flag[matched_positions[within]] = True
-    sep_arr[matched_positions[within]] = np.round(seps_arcsec[within], 3)
+    row_match_idx = np.full(len(out), -1, dtype=int)
+
+    if bright_col is not None and bright_col in cat_sub.columns:
+        cat_mag = pd.to_numeric(cat_sub[bright_col], errors="coerce").to_numpy(dtype=float)
+        ind_arr, dist_arr = tree.query_radius(
+            q_rad, r=max_sep_arcsec * _ARCSEC_TO_RAD, return_distance=True, sort_results=True
+        )
+        for pos, cand_idxs, cand_dists in zip(matched_positions, ind_arr, dist_arr):
+            if len(cand_idxs) == 0:
+                continue
+            cand_seps = cand_dists / _ARCSEC_TO_RAD
+            # Prefer exact positional match within strict_nearest_arcsec; otherwise brightest in 5"
+            tight = np.where(cand_seps <= strict_nearest_arcsec)[0]
+            if len(tight) > 0:
+                pick = int(tight[0])
+            else:
+                mags = cat_mag[cand_idxs]
+                finite_mags = np.where(np.isfinite(mags), mags, 99.0)
+                pick = int(np.argmin(finite_mags))
+            matched_flag[pos] = True
+            sep_arr[pos] = round(float(cand_seps[pick]), 3)
+            row_match_idx[pos] = int(cand_idxs[pick])
+    else:
+        dists, idxs = tree.query(q_rad, k=1)
+        seps_arcsec = dists[:, 0] / _ARCSEC_TO_RAD
+        within = seps_arcsec <= max_sep_arcsec
+        matched_flag[matched_positions[within]] = True
+        sep_arr[matched_positions[within]] = np.round(seps_arcsec[within], 3)
+        row_match_idx[matched_positions[within]] = idxs[within, 0]
+
     out[matched_col] = matched_flag
     out[sep_col] = sep_arr
-
-    row_match_idx = np.full(len(out), -1, dtype=int)
-    row_match_idx[matched_positions[within]] = idxs[within, 0]
 
     for col in keep_cols:
         target_col = rename_map.get(col, col)
@@ -805,10 +917,12 @@ def build_crossmatched_table(
             bundle.gaia.table,
             "ra",
             "dec",
-            CROSSMATCH_RADIUS_ARCSEC["gaia"],
+            CROSSMATCH_RADIUS_ARCSEC["gaia_csv"],
             "gaia",
             gaia_cols,
             rename_map=rename,
+            bright_col="phot_g_mean_mag",
+            strict_nearest_arcsec=1.5,
         )
     elif is_gaia_base:
         df["gaia_matched"] = True
@@ -855,12 +969,17 @@ def build_crossmatched_table(
         )
 
     if bundle.allwise is not None:
+        wise_radius = (
+            CROSSMATCH_RADIUS_ARCSEC["allwise"]
+            if is_gaia_base
+            else CROSSMATCH_RADIUS_ARCSEC["allwise_csv"]
+        )
         df = crossmatch_catalog(
             df,
             bundle.allwise.table,
             "RAJ2000",
             "DEJ2000",
-            CROSSMATCH_RADIUS_ARCSEC["allwise"],
+            wise_radius,
             "allwise",
             ["W1mag", "W2mag", "ccf", "ext_flg"],
         )

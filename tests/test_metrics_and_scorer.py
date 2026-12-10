@@ -148,3 +148,32 @@ def test_dynamic_reweighting_and_scoring() -> None:
     assert scored.loc[2, "reliability_score"] >= 0.75
     assert classify_reliability(0.60) == "BORDERLINE_REVIEW"
 
+
+def test_missing_gaia_counterpart_penalty_and_bright_ir_saturation() -> None:
+    df = pd.DataFrame(
+        {
+            "source_id": ["Empty_Field", "Vega_Saturated"],
+            "ra": [180.0, 279.2347],
+            "dec": [60.0, 38.7837],
+            "phot_g_mean_mag": [np.nan, np.nan],
+            "Jmag": [np.nan, -0.18],
+            "twomass_matched": [False, True],
+            "W1mag": [np.nan, -2.03],
+            "ccf": ["", "hh00"],
+            "ext_flg": [np.nan, 0],
+            "allwise_matched": [False, True],
+        }
+    )
+    m_out = compute_all_metrics(df)
+    scored = score_candidates(m_out.table, query_mode="csv", gaia_enabled=True)
+
+    # Empty field missing Gaia cannot falsely score 1.000 CLEAN_CANDIDATE
+    assert scored.loc[0, "vetting_label"] == "BORDERLINE_REVIEW"
+    assert scored.loc[0, "reliability_score"] <= 0.50
+    assert scored.loc[0, "unmatched_gaia_penalty"] == 0.50
+    assert scored.loc[0, "primary_failure_mode"] == "Missing Gaia Counterpart / Saturation"
+
+    # Vega saturated out of Gaia DR3 but bright in 2MASS/WISE -> ARTIFACT_REJECTED (Dynamic Range)
+    assert scored.loc[1, "vetting_label"] == "ARTIFACT_REJECTED"
+    assert scored.loc[1, "primary_failure_mode"] == "Dynamic Range"
+

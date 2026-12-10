@@ -175,7 +175,11 @@ def run_field_vetting(
         twomass_catalog=active_bundle.twomass.table if active_bundle.twomass is not None else None,
         enabled_surveys=surveys,
     )
-    scored = score_candidates(metrics_out.table)
+    scored = score_candidates(
+        metrics_out.table,
+        query_mode="field",
+        gaia_enabled=("gaia" in surveys),
+    )
 
     elapsed = time.perf_counter() - t0
     summary = _compute_summary(
@@ -252,7 +256,11 @@ def run_csv_vetting(
         twomass_catalog=active_bundle.twomass.table if active_bundle.twomass is not None else None,
         enabled_surveys=surveys,
     )
-    scored = score_candidates(metrics_out.table)
+    scored = score_candidates(
+        metrics_out.table,
+        query_mode="csv",
+        gaia_enabled=("gaia" in surveys),
+    )
 
     elapsed = time.perf_counter() - t0
     summary = _compute_summary(

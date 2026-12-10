@@ -10,11 +10,14 @@ import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
 
+from astropy.table import Table
+
 from astrovet_6band.app import app
 from astrovet_6band.cache import CatalogCache
 from astrovet_6band.cli import main as cli_main
+from astrovet_6band.config import QueryConfig
 from astrovet_6band.pipeline import prepare_candidates_dataframe, run_csv_vetting, run_field_vetting
-from astrovet_6band.queries import MultiSurveyData, SurveyFetchResult
+from astrovet_6band.queries import MultiSurveyData, SurveyFetchResult, fetch_gaia_cone
 
 
 def _mock_bundle() -> MultiSurveyData:
@@ -187,4 +190,41 @@ def test_fastapi_endpoints() -> None:
         )
         assert r_csv.status_code == 200
         assert r_csv.json()["summary"]["total_sources"] == 2
+
+
+def test_gaia_vizier_fallback_and_csv_5arcsec_match() -> None:
+    viz_table = Table(
+        {
+            "Source": [1234567890, 9876543210],
+            "RA_ICRS": [29.4200, 29.4200 + (3.2 / 3600.0) / np.cos(np.deg2rad(37.78))],
+            "DE_ICRS": [37.7800, 37.7800],
+            "pmRA": [1.2, 0.5],
+            "pmDE": [-0.8, 0.1],
+            "Plx": [2.1, 0.4],
+            "RUWE": [1.02, 1.85],
+            "Gmag": [16.5, 13.0],
+            "FG": [1000.0, 5000.0],
+            "e_FG": [2.0, 5.0],
+            "BPmag": [16.9, 13.4],
+            "RPmag": [16.0, 12.5],
+            "E(BP/RP)": [1.19, 1.25],
+        }
+    )
+    cfg = QueryConfig(use_cache=False, max_retries=0)
+    with patch("astrovet_6band.queries.Gaia.launch_job", side_effect=RuntimeError("ESA timeout")), \
+         patch("astroquery.vizier.VizierClass.query_region", return_value=[viz_table]):
+        res = fetch_gaia_cone(29.42, 37.78, 0.015, cfg, cache=None)
+
+    assert res.status == "ok"
+    assert res.source == "vizier.I/355/gaiadr3"
+    assert len(res.table) == 2
+    assert np.isclose(res.table.loc[0, "phot_g_mean_flux_over_error"], 500.0)
+    assert np.isclose(res.table.loc[0, "phot_bp_rp_excess_factor"], 1.19)
+
+    # CSV crossmatch at 3.2" (> 1.5" but <= 5.0") should match the Gaia source
+    cand_df = pd.DataFrame({"source_id": ["offset_star"], "ra": [29.4200 + (3.2 / 3600.0) / np.cos(np.deg2rad(37.78))], "dec": [37.7800]})
+    bundle = MultiSurveyData(gaia=res)
+    vet = run_csv_vetting(cand_df, enabled_surveys=("gaia",), config=cfg, bundle=bundle)
+    assert np.isclose(vet.table.loc[0, "phot_g_mean_mag"], 13.0)
+    assert vet.table.loc[0, "vetting_label"] != "CLEAN_CANDIDATE"
 

@@ -36,12 +36,15 @@ def classify_reliability(score: float) -> str:
 def score_candidates(
     metrics_df: pd.DataFrame,
     weights: Mapping[str, float] | None = None,
+    query_mode: str = "field",
+    gaia_enabled: bool = True,
 ) -> pd.DataFrame:
     """Combine the 5 risk metrics with dynamic footprint/survey re-weighting.
 
     Produces:
     - ``contamination_prob`` in ``[0, 1]``
     - ``reliability_score = 1 - contamination_prob``
+    - ``unmatched_gaia_penalty`` when Gaia is enabled but ``phot_g_mean_mag`` is missing
     - ``vetting_label`` (``CLEAN_CANDIDATE``, ``BORDERLINE_REVIEW``, ``ARTIFACT_REJECTED``)
     - ``primary_failure_mode`` naming the dominant contamination driver for flagged stars
     """
@@ -49,6 +52,7 @@ def score_candidates(
     out = metrics_df.copy()
     n = len(out)
     if n == 0:
+        out["unmatched_gaia_penalty"] = pd.Series(dtype=float)
         out["contamination_prob"] = pd.Series(dtype=float)
         out["reliability_score"] = pd.Series(dtype=float)
         out["vetting_label"] = pd.Series(dtype=str)
@@ -73,7 +77,15 @@ def score_candidates(
     active_weights = np.where(avail_mat, weight_vec[None, :], 0.0)
     weight_sum = np.sum(active_weights, axis=1)
 
+    g_mag = (
+        pd.to_numeric(out["phot_g_mean_mag"], errors="coerce").to_numpy(dtype=float)
+        if "phot_g_mean_mag" in out.columns
+        else np.full(n, np.nan, dtype=float)
+    )
+    missing_gaia = gaia_enabled & (~np.isfinite(g_mag))
+
     contam = np.zeros(n, dtype=float)
+    gaia_penalties = np.zeros(n, dtype=float)
     labels: list[str] = []
     failure_modes: list[str] = []
 
@@ -94,16 +106,30 @@ def score_candidates(
             # artifact (e.g. RUWE=5 or 0.5" blend) cannot be diluted into CLEAN.
             p_contam = float(np.clip(0.38 * r_mean + 0.62 * max_r, 0.0, 1.0))
 
+        penalty = 0.0
+        missing_gaia_driven = False
+        if missing_gaia[i] and (query_mode == "csv" or w_sum <= 0.0 or p_contam < 0.50):
+            penalty = 0.50
+            if p_contam < 0.50:
+                p_contam = 0.50
+                missing_gaia_driven = True
+            elif p_contam < 0.55 and max_r < 0.50:
+                missing_gaia_driven = True
+
         rel = float(np.clip(1.0 - p_contam, 0.0, 1.0))
         lbl = classify_reliability(rel)
+        gaia_penalties[i] = penalty
         contam[i] = round(p_contam, 4)
         labels.append(lbl)
 
-        if lbl == "CLEAN_CANDIDATE" and max_r < 0.25:
+        if missing_gaia_driven:
+            failure_modes.append("Missing Gaia Counterpart / Saturation")
+        elif lbl == "CLEAN_CANDIDATE" and max_r < 0.25:
             failure_modes.append("None")
         else:
             failure_modes.append(FAILURE_MODE_LABELS[top_key])
 
+    out["unmatched_gaia_penalty"] = gaia_penalties
     out["contamination_prob"] = contam
     out["reliability_score"] = np.round(1.0 - contam, 4)
     out["vetting_label"] = labels

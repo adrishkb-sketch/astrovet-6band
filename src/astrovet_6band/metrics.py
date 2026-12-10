@@ -16,6 +16,20 @@ _RAD_TO_ARCSEC = 180.0 * 3600.0 / np.pi
 _ARCSEC_TO_RAD = 1.0 / _RAD_TO_ARCSEC
 
 
+def _num_col(df: pd.DataFrame, col: str) -> np.ndarray:
+    """Return a numeric float64 numpy array for ``col``, or NaNs if absent."""
+    if col not in df.columns:
+        return np.full(len(df), np.nan, dtype=float)
+    return pd.to_numeric(df[col], errors="coerce").to_numpy(dtype=float)
+
+
+def _bool_col(df: pd.DataFrame, col: str) -> np.ndarray:
+    """Return a boolean numpy array for ``col``, or False if absent."""
+    if col not in df.columns:
+        return np.zeros(len(df), dtype=bool)
+    return df[col].fillna(False).to_numpy(dtype=bool)
+
+
 @dataclass(frozen=True)
 class MetricsOutput:
     """Container for per-source risk metrics and diagnostic auxiliary columns."""
@@ -132,20 +146,20 @@ def compute_blending_risk(
     tightest 2nd-nearest-neighbor angular crowding across epochs.
     """
     n = len(df)
-    ra = pd.to_numeric(df["ra"], errors="coerce").to_numpy(dtype=float)
-    dec = pd.to_numeric(df["dec"], errors="coerce").to_numpy(dtype=float)
-    pmra = pd.to_numeric(df.get("pmra", np.nan), errors="coerce").to_numpy(dtype=float)
-    pmdec = pd.to_numeric(df.get("pmdec", np.nan), errors="coerce").to_numpy(dtype=float)
+    ra = _num_col(df, "ra")
+    dec = _num_col(df, "dec")
+    pmra = _num_col(df, "pmra")
+    pmdec = _num_col(df, "pmdec")
 
     min_sep = np.full(n, np.inf, dtype=float)
     risk = np.zeros(n, dtype=float)
 
     # 1. Gaia internal neighbor crowding at J2016.0, J2012.0, and J2000.0
     if "gaia" in enabled_surveys and gaia_ref is not None and len(gaia_ref) >= 2:
-        ref_ra = pd.to_numeric(gaia_ref["ra"], errors="coerce").to_numpy(dtype=float)
-        ref_dec = pd.to_numeric(gaia_ref["dec"], errors="coerce").to_numpy(dtype=float)
-        ref_pmra = pd.to_numeric(gaia_ref.get("pmra", np.nan), errors="coerce").to_numpy(dtype=float)
-        ref_pmdec = pd.to_numeric(gaia_ref.get("pmdec", np.nan), errors="coerce").to_numpy(dtype=float)
+        ref_ra = _num_col(gaia_ref, "ra")
+        ref_dec = _num_col(gaia_ref, "dec")
+        ref_pmra = _num_col(gaia_ref, "pmra")
+        ref_pmdec = _num_col(gaia_ref, "pmdec")
 
         for dt_yr in (0.0, -4.0, -16.0):
             q_ra_ep, q_dec_ep = propagate_positions_deg(ra, dec, pmra, pmdec, dt_yr)
@@ -202,17 +216,17 @@ def compute_morphology_risk(
     ``ext_flg``, and SDSS morphological class ``cl`` (3=galaxy, 6=star).
     """
     n = len(df)
-    dec = pd.to_numeric(df["dec"], errors="coerce").to_numpy(dtype=float)
+    dec = _num_col(df, "dec")
 
     sub_risks: list[np.ndarray] = []
     sub_avail: list[np.ndarray] = []
 
     if "ps1" in enabled_surveys:
-        g_psf = pd.to_numeric(df.get("gMeanPSFMag", np.nan), errors="coerce").to_numpy(dtype=float)
-        g_kron = pd.to_numeric(df.get("gMeanKronMag", np.nan), errors="coerce").to_numpy(dtype=float)
-        r_psf = pd.to_numeric(df.get("rMeanPSFMag", np.nan), errors="coerce").to_numpy(dtype=float)
-        r_kron = pd.to_numeric(df.get("rMeanKronMag", np.nan), errors="coerce").to_numpy(dtype=float)
-        ps1_matched = df.get("ps1_matched", pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+        g_psf = _num_col(df, "gMeanPSFMag")
+        g_kron = _num_col(df, "gMeanKronMag")
+        r_psf = _num_col(df, "rMeanPSFMag")
+        r_kron = _num_col(df, "rMeanKronMag")
+        ps1_matched = _bool_col(df, "ps1_matched")
         in_fp = np.isfinite(dec) & (dec >= PS1_MIN_DEC_DEG)
 
         dg = np.abs(g_psf - g_kron)
@@ -232,8 +246,8 @@ def compute_morphology_risk(
         sub_avail.append(ps1_ok)
 
     if "allwise" in enabled_surveys:
-        ext_flg = pd.to_numeric(df.get("ext_flg", np.nan), errors="coerce").to_numpy(dtype=float)
-        wise_matched = df.get("allwise_matched", pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+        ext_flg = _num_col(df, "ext_flg")
+        wise_matched = _bool_col(df, "allwise_matched")
         wise_r = np.where(
             ext_flg >= 2,
             0.95,
@@ -244,8 +258,8 @@ def compute_morphology_risk(
         sub_avail.append(wise_ok)
 
     if "sdss_galex" in enabled_surveys:
-        sdss_cl = pd.to_numeric(df.get("sdss_cl", np.nan), errors="coerce").to_numpy(dtype=float)
-        sdss_matched = df.get("sdss_matched", pd.Series(False, index=df.index)).to_numpy(dtype=bool)
+        sdss_cl = _num_col(df, "sdss_cl")
+        sdss_matched = _bool_col(df, "sdss_matched")
         in_sdss = np.isfinite(dec) & (dec >= SDSS_MIN_DEC_DEG)
         # SDSS type: 6 = STAR, 3 = GALAXY
         sdss_r = np.where(sdss_cl == 3, 0.95, np.where(sdss_cl == 6, 0.0, 0.25))
@@ -260,14 +274,18 @@ def compute_morphology_risk(
     avail_mat = np.column_stack(sub_avail)
     any_avail = np.any(avail_mat, axis=1)
 
-    # Combine available morphology signals using noisy-OR weighted toward worst offender
+    # Combine available morphology signals without diluting confirmed extended-source flags
     masked_risk = np.where(avail_mat, risk_mat, 0.0)
     max_r = np.max(masked_risk, axis=1)
     mean_r = np.divide(
         np.sum(masked_risk, axis=1),
         np.maximum(np.sum(avail_mat, axis=1), 1),
     )
-    combined = np.where(any_avail, 0.65 * max_r + 0.35 * mean_r, 0.0)
+    combined = np.where(
+        any_avail,
+        np.where(max_r >= 0.85, 0.85 * max_r + 0.15 * mean_r, 0.65 * max_r + 0.35 * mean_r),
+        0.0,
+    )
     return np.clip(combined, 0.0, 1.0), any_avail
 
 
@@ -283,8 +301,8 @@ def compute_dynamic_range_risk(
     """
     n = len(df)
     if "gaia" in enabled_surveys:
-        g_mag = pd.to_numeric(df.get("phot_g_mean_mag", np.nan), errors="coerce").to_numpy(dtype=float)
-        g_snr = pd.to_numeric(df.get("phot_g_mean_flux_over_error", np.nan), errors="coerce").to_numpy(dtype=float)
+        g_mag = _num_col(df, "phot_g_mean_mag")
+        g_snr = _num_col(df, "phot_g_mean_flux_over_error")
 
         bright_risk = np.where(
             np.isfinite(g_mag) & (g_mag < 13.5),
@@ -303,10 +321,27 @@ def compute_dynamic_range_risk(
         )
         risk = np.maximum(bright_risk, np.maximum(faint_risk, 0.6 * snr_risk))
         avail = np.isfinite(g_mag)
+
+        # Catch ultra-bright stars (e.g. Vega G=0.03, Sirius G=-1.46) that saturate out
+        # of Gaia DR3 completely, confirmed via bright 2MASS J or AllWISE W1 counterparts.
+        missing_gaia = ~avail
+        ir_sat = np.zeros(n, dtype=bool)
+        if "twomass" in enabled_surveys:
+            j_mag = _num_col(df, "Jmag")
+            ir_sat |= missing_gaia & np.isfinite(j_mag) & (j_mag < 6.0)
+        if "allwise" in enabled_surveys:
+            w1_mag = _num_col(df, "W1mag")
+            ir_sat |= missing_gaia & np.isfinite(w1_mag) & (w1_mag < 6.0)
+        if "ztf" in enabled_surveys:
+            ztf_mag = _num_col(df, "ztf_medianmag")
+            ir_sat |= missing_gaia & np.isfinite(ztf_mag) & (ztf_mag < 12.0)
+
+        risk = np.where(ir_sat, 1.0, risk)
+        avail = avail | ir_sat
         return np.clip(risk, 0.0, 1.0), avail
 
     if "ztf" in enabled_surveys:
-        ztf_mag = pd.to_numeric(df.get("ztf_medianmag", np.nan), errors="coerce").to_numpy(dtype=float)
+        ztf_mag = _num_col(df, "ztf_medianmag")
         bright_ztf = np.where(np.isfinite(ztf_mag) & (ztf_mag < 13.5), np.clip((13.5 - ztf_mag) / 2.5, 0.25, 1.0), 0.0)
         faint_ztf = np.where(np.isfinite(ztf_mag) & (ztf_mag > 20.0), np.clip((ztf_mag - 20.0) / 1.5, 0.25, 1.0), 0.0)
         avail = np.isfinite(ztf_mag)
@@ -346,10 +381,10 @@ def compute_bp_rp_ruwe_risk(
     if "gaia" not in enabled_surveys:
         return np.zeros(n, dtype=float), np.zeros(n, dtype=bool), np.full(n, np.nan)
 
-    bp = pd.to_numeric(df.get("phot_bp_mean_mag", np.nan), errors="coerce").to_numpy(dtype=float)
-    rp = pd.to_numeric(df.get("phot_rp_mean_mag", np.nan), errors="coerce").to_numpy(dtype=float)
-    excess = pd.to_numeric(df.get("phot_bp_rp_excess_factor", np.nan), errors="coerce").to_numpy(dtype=float)
-    ruwe = pd.to_numeric(df.get("ruwe", np.nan), errors="coerce").to_numpy(dtype=float)
+    bp = _num_col(df, "phot_bp_mean_mag")
+    rp = _num_col(df, "phot_rp_mean_mag")
+    excess = _num_col(df, "phot_bp_rp_excess_factor")
+    ruwe = _num_col(df, "ruwe")
 
     bp_rp = bp - rp
     c_exp = _riello_expected_excess_factor(bp_rp)
